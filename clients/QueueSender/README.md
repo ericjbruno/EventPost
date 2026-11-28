@@ -57,5 +57,16 @@ The optional arguments are the number of sender threads and the queue name.
 | `EventPostURI` | `http://localhost:8080/eventpost` | The server's address. The old name, `MessageServerURI`, also works |
 | `SenderThreads` | `8` | Number of sender threads. When set, it overrides the first argument; the shipped file doesn't set it |
 
+The `eventpost.url` system property or the `EVENTPOST_URL` environment
+variable overrides `EventPostURI`:
+
+```sh
+java -Deventpost.url=https://events.example.com:8443/eventpost -jar target/QueueSender-1.0-SNAPSHOT.jar
+```
+
+Use an `https://` address to connect over TLS. See
+[TLS](../../README.md#tls-https) in the EventPost README for trusting a
+self-signed certificate.
+
 Messages from parallel threads can be queued in any order. Use one thread if
 order matters.

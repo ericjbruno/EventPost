@@ -18,6 +18,7 @@ package test;
 
 import sselibrary.SSECallback;
 import sselibrary.SSEDataSubscriber;
+import sselibrary.ServerAddress;
 
 
 /**
@@ -36,6 +37,10 @@ public class TopicReceiver implements SSECallback {
         //Micronaut.run(TopicReceiver.class, "micronaut.server.port", "8181" );
 		
 		try {
+			// -Deventpost.url or EVENTPOST_URL sets the server address
+			serverURI = ServerAddress.get(serverURI);
+			log("Using EventPostURI=" + serverURI);
+
 			TopicReceiver receiver = new TopicReceiver(serverURI, "");
 			receiver.subscribe(topicName, receiver);
 		}

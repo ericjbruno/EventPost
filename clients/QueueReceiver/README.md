@@ -50,5 +50,14 @@ you stop it with Ctrl-C.
 
 ## Settings
 
-The server address, `http://localhost:8080/eventpost`, is set by `serverURI`
-in [QueueReceiver.java](src/main/java/test/QueueReceiver.java).
+The server address defaults to `http://localhost:8080/eventpost`. To use
+another server, set the `eventpost.url` system property or the
+`EVENTPOST_URL` environment variable:
+
+```sh
+java -Deventpost.url=https://events.example.com:8443/eventpost -jar target/QueueReceiver-1.0-SNAPSHOT.jar
+```
+
+Use an `https://` address to connect over TLS. See
+[TLS](../../README.md#tls-https) in the EventPost README for trusting a
+self-signed certificate.

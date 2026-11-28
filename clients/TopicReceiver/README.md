@@ -46,6 +46,15 @@ It keeps running until you stop it with Ctrl-C.
 
 ## Settings
 
-The server address, `http://localhost:8080/eventpost`, and the topic name are
-set by `serverURI` and `topicName` in
+The server address defaults to `http://localhost:8080/eventpost`. To use
+another server, set the `eventpost.url` system property or the
+`EVENTPOST_URL` environment variable:
+
+```sh
+java -Deventpost.url=https://events.example.com:8443/eventpost -jar target/TopicReceiver-1.0-SNAPSHOT.jar
+```
+
+Use an `https://` address to connect over TLS. See
+[TLS](../../README.md#tls-https) in the EventPost README for trusting a
+self-signed certificate. The topic name is set by `topicName` in
 [TopicReceiver.java](src/main/java/test/TopicReceiver.java).

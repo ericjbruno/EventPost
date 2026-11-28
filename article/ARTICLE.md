@@ -4,11 +4,11 @@
 
 ---
 
-A few years ago, I wrote about a simple, reliable messaging system I built around Micronaut's support for HTML5 server-sent events (SSE). It grew out of an end-to-end IoT project, and it offered both queues and publish/subscribe topics over plain HTTP, with queued messages stored in Oracle NoSQL Database. I recently brought it up to date and gave it a new name, [EventPost](https://github.com/ericjbruno/EventPost) (it was called MessageServer), and it changed more than I expected along the way. It now runs on Micronaut 5 and Java 26, it stores messages off the Java heap in [NoHeapDB](https://github.com/ericjbruno/NoHeapDB) by default, you choose the database with a startup setting, and a handful of bugs that only showed up under load are fixed.
+A few years ago, I wrote about a simple, reliable messaging system I built around Micronaut's support for HTML5 server-sent events (SSE). It grew out of an end-to-end IoT project, and it offered both queues and publish/subscribe topics over plain HTTP, with queued messages stored in Oracle NoSQL Database. I recently brought it up to date and gave it a new name, [EventPost](https://github.com/ericjbruno/EventPost) (it was called MessageServer), and it changed more than I expected along the way. It now runs on Micronaut 5 and Java 26, it stores messages off the Java heap in [NoHeapDB](https://www.ericbruno.com/NoHeapDB.html) by default, you choose the database with a startup setting, and a handful of bugs that only showed up under load are fixed.
 
 This article walks through the new version using one example, a live sports Match Center, built from a few browser pages and a small Java program. If you read the original, you'll recognize the core design; I'll point out what changed, and why.
 
-Like my recent NoHeapDB article, this one comes with a note on how the work was done. I used Claude Code (Opus 5.5) to upgrade the code, find and fix the bugs, build the sample applications and help write this article, at my direction step by step. I did the proofing and editing myself.
+Like my recent NoHeapDB article, this one comes with a note on how the work was done. I used Claude Code (Opus 5.5) to upgrade the original hand-crafted code, find and fix the bugs, build the sample applications and help write this article, at my direction step by step. I did the proofing and editing myself.
 
 ## Server-Sent Events in One Paragraph
 
@@ -34,7 +34,7 @@ The two destination types behave quite differently, and it's worth being precise
 
 A topic delivers each message to every subscriber that's connected at that moment. In this implementation, a topic keeps only its latest message, and each subscriber's handler waits for the next one to arrive. If a publisher sends a quick burst while a subscriber is still being sent the previous message, that subscriber receives just the newest one in the burst. A subscriber that connects later sees only what's published after it connects.
 
-That sounds like a limitation, and for some uses it is, but it's exactly right for live state: a price, a temperature, a score. The rule that follows is simple: make each topic message carry the complete current state, not a change to it. Then a subscriber that misses a message, or joins late, is fully up to date with the very next one. The example below is built around that rule.
+That sounds like a limitation, and for some uses it is, but it's exactly right for live state: a price, a temperature, a score. The rule that follows is simple: make each topic message carry the complete current state, not a delta. Then a subscriber that misses a message, or joins late, is fully up to date with the very next one. The example below is built around that rule.
 
 ## The Example: A Match Center in Java and JavaScript
 
@@ -128,21 +128,19 @@ Figure 5 follows a queue message from the POST that sends it to its deletion. Th
 
 *Figure 5. The life of a queue message. Its body goes to storage before its ID joins the queue, and comes back out only when a receiver takes the ID.*
 
-Three of those steps hid bugs that only appeared when I pushed the server harder, or pointed browsers at it. The first was the message ID. It used to be `System.currentTimeMillis()`, which is also the key the message is stored under. Two messages arriving in the same millisecond got the same key: the second overwrote the first in the database, and its ID was queued twice, so one message was delivered twice and the other never at all. At more than a thousand messages a second, that's guaranteed. Each queue now issues its own IDs (Listing 4), still based on the clock so they stay in order, but never repeating.
+Each queue issues its own IDs (Listing 4) from a simple counter, so they stay in order and never repeat. The ID is only the key a message is stored under, so it doesn't need to mean anything; it just has to be unique among the messages the queue is holding.
 
 ```java
 protected long nextMessageId() {
-    // Use the current time, or last ID + 1 if the clock hasn't advanced
-    return lastMessageId.updateAndGet(
-            last -> Math.max(last + 1, System.currentTimeMillis()));
+    return lastMessageId.incrementAndGet();
 }
 ```
 
 *Listing 4. Unique, increasing message IDs. On startup, lastMessageId is set to the highest ID already stored, so a restart can't reuse one.*
 
-The second bug was the in-memory list of IDs, an `ArrayBlockingQueue` with room for 20,000. When a fast sender outran its receivers and the list filled up, each new message was saved to the database but its ID was rejected, so it was never delivered, and the sender was still told it succeeded. Worse, at the next restart, loading more than 20,000 stored IDs into that list failed, leaving the queue unusable. The list now has no fixed limit, which costs a few bytes per waiting message, and a message that can't be stored gets an error response instead of a 200.
+The bug was found in the original in-memory list of IDs, an `ArrayBlockingQueue` with room for 20,000. When a fast sender outran its receivers and the list filled up, each new message was saved to the database but its ID was rejected, so it was never delivered, and the sender was still told it succeeded. Worse, at the next restart, loading more than 20,000 stored IDs into that list failed, leaving the queue unusable. The list now has no fixed limit, which costs a few bytes per waiting message, and a message that can't be stored gets an error response instead of a 200.
 
-The third bug was the subtlest. Each receiver's handler blocked until the next message arrived, then sent it and deleted it. But when a receiver went away, such as a closed browser tab, its handler was still waiting, and Micronaut doesn't cancel the stream until a write to the closed connection fails. So the handler took the next message, wrote it to a connection nobody was reading and deleted it: every abandoned connection cost one message. In the Match Center, reloading the scorekeeper page made the next fan's shout-out silently disappear. Listing 5 shows the reworked endpoint.
+Another bug was very subtle. Each receiver's handler blocked until the next message arrived, then sent it and deleted it. But when a receiver went away, such as a closed browser tab, its handler was still waiting, and Micronaut doesn't cancel the stream until a write to the closed connection fails. So the handler took the next message, wrote it to a connection nobody was reading and deleted it: every abandoned connection cost one message. In the Match Center sample app, reloading the scorekeeper page made the next fan's shout-out silently disappear. Listing 5 shows the reworked endpoint.
 
 ```java
 @Get("/queue/{name}")
@@ -179,7 +177,7 @@ public Publisher<Event<String>> index(Optional<String> name, HttpRequest<?> requ
 
 *Listing 5. The queue's receiving endpoint (condensed from QueueController).*
 
-The handler now waits a second at a time, and checks the connection itself before taking a message and again before sending it. Netty, which Micronaut runs on, marks a channel inactive when it reads the close, but there was a catch: Micronaut turns off automatic reading while it sends a response, so the close was never read. A receiver sends nothing after its request, so asking Netty for one read means the next thing it reads is the close itself. A message taken for a receiver that has just gone goes back to the front of the queue, now a `LinkedBlockingDeque`, so it keeps its place. Messages are also taken only as fast as the connection asks for them, counted with `doOnRequest`, so a slow receiver can't drain the queue into its own buffers. As before, the loop runs on RxJava's I/O threads, so a waiting receiver doesn't tie up the threads Micronaut uses for requests.
+The handler now polls for a new message with a one second timeout, and checks the connection itself before taking a message and again before sending it. Netty, which Micronaut runs on, marks a channel inactive when it reads the close, but there was a catch: Micronaut turns off automatic reading while it sends a response, so the close was never captured. A receiver sends nothing after its request, so asking Netty for one read means the next thing it reads is the close itself. A message taken for a receiver that has just gone goes back to the front of the queue, now a `LinkedBlockingDeque`, so it keeps its place. Messages are also taken only as fast as the connection asks for them, counted with `doOnRequest`, so a slow receiver can't drain the queue into its own buffers. As before, the loop runs on [RxJava's I/O threads](https://reactivex.io/RxJava/2.x/javadoc/io/reactivex/schedulers/Schedulers.html#io--), a shared, growing pool meant for work that blocks, so a waiting receiver doesn't tie up the threads Micronaut uses for requests.
 
 The result: with five receivers killed and eight messages published a tenth of a second later, a new receiver gets all eight, in order, and closing or reloading scorekeeper tabs no longer costs a single shout-out.
 
@@ -210,7 +208,7 @@ switch (type.trim().toLowerCase()) {
 
 *Listing 6. Choosing the store (condensed from MessagePersistanceFactory).*
 
-NoHeapDB is my off-heap key-value store, which I wrote about separately. It keeps data in the same process as the application but outside the Java heap, in memory segments the garbage collector never scans, so a large backlog of queued messages adds no GC pressure. For EventPost, that's a good fit: a queue's backlog can grow large while receivers catch up, and keeping it out of the heap keeps the server's pauses short. The `MessageNoHeapDB` class stores each message under the key `queueName/messageId` (Listing 7).
+NoHeapDB is my off-heap key-value store, which I [wrote about separately](https://www.ericbruno.com/article-java-noheapdb-2026.html). It keeps data in the same process as the application but outside the Java heap, in memory segments the garbage collector never scans, so a large backlog of queued messages adds no GC pressure. For EventPost, that's a good fit: a queue's backlog can grow large while receivers catch up, and keeping it out of the heap keeps the server's pauses short. The `MessageNoHeapDB` class stores each message under the key `queueName/messageId` (Listing 7).
 
 ```java
 public boolean saveMessage(String destinationName, Long messageId, String message) throws Exception {
@@ -232,11 +230,30 @@ while (keys.hasNext()) {
 
 *Listing 7. Storing messages in NoHeapDB, and reloading them on startup (condensed from MessageNoHeapDB).*
 
-By default, the store is in memory, which needs no setup and suits development, testing and messages you could resend; they're lost when the server stops. With `-Deventpost.noheapdb.storage=persisted`, NoHeapDB keeps the store in memory-mapped files instead, and EventPost reloads every waiting message when it restarts. I tested that both ways: after a normal shutdown, and after killing the server with `kill -9` partway through a run, when NoHeapDB rebuilt its index from the files and every message was delivered. Oracle NoSQL Database is still there for when queued messages belong on a dedicated database server; select it with `-Deventpost.persistence=oraclekv`.
+By default, the store is in memory, which needs no setup and suits development, testing and messages you could resend; they're lost when the server stops. With `-Deventpost.noheapdb.storage=persisted`, NoHeapDB keeps the store in memory-mapped files instead, and EventPost reloads every waiting message when it restarts. I tested that both ways: after a normal shutdown, and after killing the server with `kill -9` partway through a run, when NoHeapDB rebuilt its index from the files and every message was still delivered. Oracle NoSQL Database is still there for when queued messages belong on a dedicated database server; select it with `-Deventpost.persistence=oraclekv`.
 
 ## How Fast Is It?
 
 A sender that waits for each response before sending the next message is limited by the HTTP round trip, at about 750 messages a second on one machine. Throughput grows roughly in proportion to the number of concurrent senders: in my tests, 16 sender threads reached 11,000 to 12,500 messages a second, every one delivered. (The QueueSender and QueueReceiver programs I used are in the repository's `clients` folder.) The choice of store barely mattered, because the round trip, not the storage, sets the pace. Messages from parallel senders can be stored in any order, though; if you need both speed and strict order, batch several `data:` lines into each POST from a single sender.
+
+## Securing the Connection with TLS
+
+Because EventPost is just HTTP, securing it is just HTTPS, and Micronaut's HTTP server already supports TLS. EventPost needs no code changes or extra dependencies for it, only settings that point the server at a key store holding its certificate and private key (Listing 8).
+
+```sh
+java -Dmicronaut.server.ssl.enabled=true \
+     -Dmicronaut.server.ssl.port=8443 \
+     -Dmicronaut.server.ssl.key-store.path=file:eventpost.p12 \
+     -Dmicronaut.server.ssl.key-store.type=PKCS12 \
+     -Dmicronaut.server.ssl.key-store.password=... \
+     -jar target/EventPost-1.0-SNAPSHOT.jar
+```
+
+*Listing 8. Starting EventPost with TLS. Every setting can also be an environment variable, such as MICRONAUT_SERVER_SSL_KEY_STORE_PASSWORD, which keeps the password off the command line.*
+
+With TLS on, the server accepts only HTTPS; add `-Dmicronaut.server.dual-protocol=true` to keep plain HTTP running alongside it. The clients need nothing but an `https://` address. The browser pages use the address they were loaded from, the sample apps read it from `EVENTPOST_URL`, and the original Java clients now accept it as `-Deventpost.url` or the same `EVENTPOST_URL`, rather than having it written into their code. Both `java.net.http.HttpClient` and the older `HttpURLConnection` handle HTTPS on their own. With a certificate from a public authority, such as Let's Encrypt, that's all there is to it; with a self-signed certificate, Java clients have to be given a trust store that holds it, which the README walks through. In my tests, TLS made no measurable difference to throughput, and every message was delivered.
+
+If you'd rather not manage certificates in the application, you can run EventPost on plain HTTP behind a reverse proxy such as nginx or Caddy and let it handle TLS. Just turn off response buffering for the API, or the proxy will hold SSE messages back instead of passing them along as they're sent. Either way, keep in mind that TLS keeps messages private in transit, but it doesn't control who can connect; that's the job of authentication, which I come back to below.
 
 ## Get the Code
 

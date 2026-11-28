@@ -54,3 +54,14 @@ It keeps sending until you stop it with Ctrl-C.
 | Property | Default | Meaning |
 |---|---|---|
 | `EventPostURI` | `http://localhost:8080/eventpost` | The server's address. The old name, `MessageServerURI`, also works |
+
+The `eventpost.url` system property or the `EVENTPOST_URL` environment
+variable overrides `EventPostURI`:
+
+```sh
+java -Deventpost.url=https://events.example.com:8443/eventpost -jar target/TemperatureSender-1.0-SNAPSHOT.jar
+```
+
+Use an `https://` address to connect over TLS. See
+[TLS](../../README.md#tls-https) in the EventPost README for trusting a
+self-signed certificate.

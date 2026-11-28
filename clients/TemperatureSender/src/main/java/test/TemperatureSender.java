@@ -21,6 +21,7 @@ import java.io.FileInputStream;
 import java.util.Properties;
 import java.util.Random;
 import sselibrary.SSEDataPublisher;
+import sselibrary.ServerAddress;
 
 /**
  * @author ericjbruno
@@ -104,6 +105,9 @@ public class TemperatureSender {
 			e.printStackTrace();
 		}
 		
+		// -Deventpost.url or EVENTPOST_URL overrides sender.properties
+		eventPostURI = ServerAddress.get(eventPostURI);
+
 		log("-----------------------------");
 		log("Using EventPostURI="+eventPostURI);
 		log("-----------------------------");

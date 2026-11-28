@@ -20,6 +20,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.util.Properties;
 import sselibrary.SSEDataPublisher;
+import sselibrary.ServerAddress;
 
 /**
  * @author ericjbruno
@@ -91,6 +92,9 @@ public class TopicSender {
         catch (Exception e) {
             e.printStackTrace();
         }
+
+        // -Deventpost.url or EVENTPOST_URL overrides sender.properties
+        eventPostURI = ServerAddress.get(eventPostURI);
 
         log("-----------------------------");
         log("Using EventPostURI=" + eventPostURI);

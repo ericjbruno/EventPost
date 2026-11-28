@@ -38,10 +38,10 @@
     <parent>
         <groupId>io.micronaut.platform</groupId>
         <artifactId>micronaut-parent</artifactId>
-        <version>5.2.2</version>
+        <version>5.2.8</version>
     </parent>
     <properties>
-        <micronaut.version>5.2.2</micronaut.version>
+        <micronaut.version>5.2.8</micronaut.version>
         <jdk.version>26</jdk.version>
         <!-- The parent sets maven.compiler.release from this, which takes
              precedence over source/target -->

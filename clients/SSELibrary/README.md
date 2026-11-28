@@ -81,6 +81,26 @@ Things to know:
   `Authorization-Info` header. EventPost doesn't check it yet, so `null` is
   fine.
 
+### Server address and TLS
+
+`ServerAddress.get` returns the server address from the `eventpost.url`
+system property or the `EVENTPOST_URL` environment variable, or the default
+you pass in. The client programs use it so the address can be changed
+without editing code:
+
+```java
+String server = ServerAddress.get("http://localhost:8080/eventpost");
+```
+
+A trailing `/api`, the form the sample apps use, is removed.
+
+Both classes connect over TLS when given an `https://` address, using the
+JDK's own HTTPS support. A server certificate from a public authority needs
+nothing more. For a self-signed certificate, pass a trust store that holds it
+with `-Djavax.net.ssl.trustStore=...` and
+`-Djavax.net.ssl.trustStorePassword=...`; see
+[TLS](../../README.md#tls-https) in the EventPost README.
+
 ## Classes
 
 | Class | Purpose |
@@ -88,3 +108,4 @@ Things to know:
 | `SSEDataPublisher` | Sends a message to a queue or topic |
 | `SSEDataSubscriber` | Receives a queue's or topic's messages on a background thread |
 | `SSECallback` | The interface a subscriber implements to receive messages |
+| `ServerAddress` | Finds the server address from a system property or environment variable |

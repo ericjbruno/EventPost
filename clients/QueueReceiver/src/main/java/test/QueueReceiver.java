@@ -18,6 +18,7 @@ package test;
 
 import sselibrary.SSECallback;
 import sselibrary.SSEDataSubscriber;
+import sselibrary.ServerAddress;
 
 /**
  * @author ericjbruno
@@ -41,6 +42,10 @@ public class QueueReceiver implements SSECallback {
             if ( args != null && args.length > 0 ) {
                 queueName = args[0];
             }
+            // -Deventpost.url or EVENTPOST_URL sets the server address
+            serverURI = ServerAddress.get(serverURI);
+            log("Using EventPostURI=" + serverURI);
+
             QueueReceiver receiver = new QueueReceiver(serverURI, "");
             receiver.subscribe(queueName, receiver);
         } catch (Exception e) {

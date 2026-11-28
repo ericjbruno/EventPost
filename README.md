@@ -295,7 +295,19 @@ Build them all from the `clients` folder:
 cd clients && mvn package
 ```
 
-Each project's README explains how to run it.
+Each project's README explains how to run it. The Java programs connect to
+`http://localhost:8080/eventpost` unless you give them another address,
+with a system property or an environment variable:
+
+```sh
+java -Deventpost.url=https://events.example.com:8443/eventpost -jar target/QueueReceiver-1.0-SNAPSHOT.jar
+EVENTPOST_URL=https://events.example.com:8443/eventpost java -jar target/QueueReceiver-1.0-SNAPSHOT.jar
+```
+
+This is the same `EVENTPOST_URL` the sample apps use, and a value ending in
+`/api` works for both. For the senders, it overrides `EventPostURI` in
+`sender.properties`. Use an `https://` address to connect over
+[TLS](#tls-https).
 
 ## HTTP API
 
@@ -400,6 +412,71 @@ Use any Micronaut setting the same way. For example, to listen on port 9090:
 java -Dmicronaut.server.port=9090 -jar target/EventPost-1.0-SNAPSHOT.jar
 ```
 
+### TLS (HTTPS)
+
+EventPost uses the TLS support built into Micronaut's HTTP server, so HTTPS
+needs only settings, not code or extra dependencies. Point the server at a
+key store holding its certificate and private key:
+
+```sh
+java -Dmicronaut.server.ssl.enabled=true \
+     -Dmicronaut.server.ssl.port=8443 \
+     -Dmicronaut.server.ssl.key-store.path=file:/path/to/eventpost.p12 \
+     -Dmicronaut.server.ssl.key-store.type=PKCS12 \
+     -Dmicronaut.server.ssl.key-store.password=... \
+     -jar target/EventPost-1.0-SNAPSHOT.jar
+```
+
+The API is then at `https://<host>:8443/eventpost/api`. Things to know:
+
+- **HTTPS only.** With TLS enabled, plain HTTP isn't served. To serve both,
+  add `-Dmicronaut.server.dual-protocol=true`; HTTP stays on
+  `micronaut.server.port` (8080 by default).
+- **Keep the password off the command line** by setting the same values as
+  environment variables, such as `MICRONAUT_SERVER_SSL_ENABLED=true` and
+  `MICRONAUT_SERVER_SSL_KEY_STORE_PASSWORD=...`.
+- **Certificates.** A certificate from a public authority, such as Let's
+  Encrypt, works with every client as is. To try TLS locally, make a
+  self-signed one with the JDK's `keytool`:
+
+  ```sh
+  keytool -genkeypair -alias eventpost -keyalg RSA -keysize 2048 -validity 365 \
+          -dname "CN=localhost" -ext san=dns:localhost,ip:127.0.0.1 \
+          -storetype PKCS12 -keystore eventpost.p12 -storepass changeit
+  ```
+
+  Java clients must then be told to trust it. Export the certificate into a
+  trust store, and pass that to each client:
+
+  ```sh
+  keytool -exportcert -alias eventpost -keystore eventpost.p12 -storepass changeit -rfc -file eventpost.crt
+  keytool -importcert -noprompt -alias eventpost -file eventpost.crt \
+          -keystore truststore.p12 -storetype PKCS12 -storepass changeit
+
+  java -Djavax.net.ssl.trustStore=truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit \
+       -Deventpost.url=https://localhost:8443/eventpost \
+       -jar target/TopicReceiver-1.0-SNAPSHOT.jar
+  ```
+
+  Browsers show a warning for a self-signed certificate until you accept it
+  or add it to the system's trusted certificates. With curl, pass
+  `--cacert eventpost.crt`.
+- **Clients** connect over TLS when given an `https://` address: the
+  [sample apps](#sample-applications) with `EVENTPOST_URL`, and the
+  [original clients](#original-clients) with `-Deventpost.url` or
+  `EVENTPOST_URL`. Browser pages that EventPost serves itself use the address
+  they were loaded from, so they switch to HTTPS on their own.
+- **TLS encrypts traffic but doesn't authenticate clients.** See
+  [Limitations](#limitations).
+
+Alternatively, run EventPost on plain HTTP behind a reverse proxy, such as
+nginx or Caddy, that handles TLS and certificate renewal. Turn off response
+buffering for the `/eventpost/api` paths (in nginx, `proxy_buffering off;`),
+or SSE messages are held back instead of delivered as they're sent. See the
+Micronaut [HTTPS documentation](https://docs.micronaut.io/latest/guide/#https)
+for the other TLS settings, such as protocols, ciphers and client
+certificates.
+
 ### Browser clients and CORS
 
 A web page served from a different origin than the server, such as
@@ -440,7 +517,8 @@ after another by the same sender reach a single receiver in that order.
 ## Limitations
 
 - **No authentication.** Any client that can reach the server can publish
-  and receive. Run it on a trusted network, or behind a proxy that handles
+  and receive. [TLS](#tls-https) keeps traffic private, but doesn't limit
+  who connects. Run it on a trusted network, or behind a proxy that handles
   access control.
 - **Queue delivery isn't acknowledged.** A queue message is removed once it's
   written to a receiver's connection. A receiver that disconnects (a closed

@@ -22,6 +22,7 @@ import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import sselibrary.SSEDataPublisher;
+import sselibrary.ServerAddress;
 
 /**
  * @author ericjbruno
@@ -127,6 +128,9 @@ public class QueueSender {
 		catch ( Exception e ) {
 			e.printStackTrace();
 		}
+
+		// -Deventpost.url or EVENTPOST_URL overrides sender.properties
+		eventPostURI = ServerAddress.get(eventPostURI);
 
 		url = eventPostURI + "/api/queue/publish?name=" + queueName;
 

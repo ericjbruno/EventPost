@@ -42,8 +42,8 @@ public class Queue extends Destination {
                     .getMessagePersistance();
 
     // Last message ID issued for this queue. IDs must be unique per queue
-    // since they're the persistence key, so never reuse one even when
-    // several messages arrive within the same millisecond
+    // since they're the persistence key. It starts from the highest ID
+    // already stored, so a restart can't reuse one that's still waiting
     final protected AtomicLong lastMessageId = new AtomicLong(0);
 
     public Queue(String name) {
@@ -111,9 +111,7 @@ public class Queue extends Destination {
     }
 
     protected long nextMessageId() {
-        // Use the current time, or last ID + 1 if the clock hasn't advanced
-        return lastMessageId.updateAndGet(
-                last -> Math.max(last + 1, System.currentTimeMillis()));
+        return lastMessageId.incrementAndGet();
     }
 
     public void deleteMessage(Long messageId) {

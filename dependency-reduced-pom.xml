@@ -3,7 +3,7 @@
   <parent>
     <artifactId>micronaut-parent</artifactId>
     <groupId>io.micronaut.platform</groupId>
-    <version>5.2.2</version>
+    <version>5.2.8</version>
     <relativePath>../pom.xml/pom.xml</relativePath>
   </parent>
   <modelVersion>4.0.0</modelVersion>
@@ -133,7 +133,7 @@
     <dependency>
       <groupId>io.micronaut</groupId>
       <artifactId>micronaut-http-client</artifactId>
-      <version>5.2.15</version>
+      <version>5.2.25</version>
       <scope>test</scope>
       <exclusions>
         <exclusion>
@@ -218,7 +218,7 @@
     </dependency>
   </dependencies>
   <properties>
-    <micronaut.version>5.2.2</micronaut.version>
+    <micronaut.version>5.2.8</micronaut.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <release.version>26</release.version>
     <exec.mainClass>eventpost.EventPost</exec.mainClass>
